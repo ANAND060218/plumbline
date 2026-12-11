@@ -14,11 +14,49 @@ modules:
       render: native
       title: Issue panel
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:mcp:
+    - key: rovo-mcp
+      name: Plumbline MCP
+      tools:
+        - rovo-mcp-logger
+        - plumbline-assigned-work
+  action:
+    - key: rovo-mcp-logger
+      name: Log a message
+      function: resolver-3
+      actionVerb: GET
+      description: When a user asks to log a message, this action logs the message to
+        the Forge logs.
+      inputs:
+        message:
+          title: Message
+          type: string
+          required: true
+          description: The message that the user has requested be logged to Forge logs
+    - key: plumbline-assigned-work
+      name: Find assigned Jira work
+      function: resolver-4
+      actionVerb: GET
+      description: Find Jira work items assigned to an Atlassian user using Teamwork Graph.
+      inputs:
+        userId:
+          title: Atlassian user ARI
+          type: string
+          required: true
+          description: The user's ARI, such as ari:cloud:identity::user/712020:5fb4febcfacfd60076a1c699
   function:
     - key: resolver
       handler: jira-global-page.handler
     - key: resolver-2
       handler: jira-issue-panel.handler
+    - key: resolver-3
+      handler: rovo-mcp.messageLogger
+    - key: resolver-4
+      handler: rovo-mcp.assignedWorkItems
+permissions:
+  scopes:
+    - read:graph:issue:jira
+    - read:graph:user:atlassian
 resources:
   - key: main-ui-kit
     path: src/frontend/main-ui-kit
@@ -26,6 +64,14 @@ resources:
       entry: jira-global-page.jsx
       entry-2: jira-issue-panel.jsx
 app:
+  rovo:
+    tag: plumb
+    description: Plumbline's MCP tools for testing Rovo integrations with Forge.
+    keywords:
+      - forge
+      - mcp
+      - rovo
+      - logging
   runtime:
     name: nodejs24.x
     memoryMB: 256
