@@ -98,8 +98,8 @@ export async function listRfiRecords(limit = 25) {
     throw new Error('RFI record limit must be an integer between 1 and 25.');
   }
   const result = await sql.prepare(
-    'SELECT issue_key, status, analysis_json, updated_at FROM rfi_records ORDER BY updated_at DESC LIMIT ?',
-  ).bindParams(limit).execute();
+    `SELECT issue_key, status, analysis_json, updated_at FROM rfi_records ORDER BY updated_at DESC LIMIT ${limit}`,
+  ).execute();
   return result.rows.map((row) => ({
     ...row,
     analysis: JSON.parse(row.analysis_json),
