@@ -21,6 +21,15 @@ const COMPLETED_STATUSES = new Set([
   'ignored',
 ]);
 
+const EMPTY_EVIDENCE = {
+  draft: null,
+  evidenceComplete: false,
+  verifiedCitations: [],
+  governingSource: null,
+  precedenceReason: null,
+  overriddenSources: [],
+};
+
 async function updateClockForClarification(issueKey, shouldPause) {
   const events = await listClockEvents(issueKey);
   const lastEvent = events[events.length - 1];
@@ -83,7 +92,12 @@ export async function handleRfiAnalysis(event, context) {
     if (analysis.status === 'awaiting_clarification') {
       await deleteRfiCitations(issueKey);
       await updateClockForClarification(issueKey, true);
-      const mergedAnalysis = { ...(existing?.analysis ?? {}), ...analysis, jobId };
+      const mergedAnalysis = {
+        ...(existing?.analysis ?? {}),
+        ...analysis,
+        ...EMPTY_EVIDENCE,
+        jobId,
+      };
       await saveRfiAnalysis({ issueKey, status: analysis.status, analysis: mergedAnalysis });
       return { issueKey, status: analysis.status, missingInformation: analysis.missingInformation };
     }
@@ -102,6 +116,7 @@ export async function handleRfiAnalysis(event, context) {
       ...(existing?.analysis ?? {}),
       ...analysis,
       ...evidence.analysis,
+      ...(evidence.analysis.evidenceComplete ? {} : EMPTY_EVIDENCE),
       jobId,
     };
     await saveRfiAnalysis({ issueKey, status: evidence.status, analysis: mergedAnalysis });

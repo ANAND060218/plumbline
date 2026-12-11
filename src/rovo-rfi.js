@@ -107,7 +107,12 @@ export async function getRfiContext(payload = {}) {
 export async function draftRfiAnswer(payload = {}) {
   const context = await getVisibleRfiContext(payload.issueKey);
   const analysis = context.record?.analysis;
-  if (typeof analysis?.draft !== 'string' || analysis.draft.length === 0) {
+  if (
+    context.record?.status !== 'awaiting_review'
+    || analysis?.evidenceComplete !== true
+    || typeof analysis?.draft !== 'string'
+    || analysis.draft.length === 0
+  ) {
     return {
       issueKey: context.issue.issueKey,
       ready: false,

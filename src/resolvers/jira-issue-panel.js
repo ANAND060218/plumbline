@@ -72,6 +72,12 @@ resolver.define('submitRfiClarification', async (req) => {
     status: 'evidence_pending',
     analysis: {
       ...record.analysis,
+      draft: null,
+      evidenceComplete: false,
+      verifiedCitations: [],
+      governingSource: null,
+      precedenceReason: null,
+      overriddenSources: [],
       clarifications: [...(record.analysis.clarifications ?? []), clarification],
     },
   });
