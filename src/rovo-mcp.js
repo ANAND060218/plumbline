@@ -18,7 +18,7 @@ export async function assignedWorkItems(payload) {
           node {
             ... on JiraWorkItem {
               id
-              title
+              title: summary
               status {
                 name
               }
