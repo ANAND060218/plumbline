@@ -70,22 +70,21 @@ function adfDocument(paragraphs) {
   };
 }
 
-function specAdf() {
-  return {
-    type: 'doc',
-    version: 1,
-    content: SPEC_SECTIONS.flatMap(({ heading, paragraphs }) => [
-      {
-        type: 'heading',
-        attrs: { level: 2 },
-        content: [{ type: 'text', text: heading }],
-      },
-      ...paragraphs.map((text) => ({
-        type: 'paragraph',
-        content: [{ type: 'text', text }],
-      })),
-    ]),
-  };
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
+function specStorage() {
+  return SPEC_SECTIONS.flatMap(({ heading, paragraphs }) => [
+    `<h2>${escapeHtml(heading)}</h2>`,
+    ...paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`),
+  ]).join('');
 }
 
 async function readJson(response, operation) {
@@ -123,20 +122,22 @@ async function findSeedTargets() {
   return { projects: orderedProjects, space };
 }
 
-async function findIssueType(projectKey) {
+async function findIssueType(project) {
+  if (!project?.id || !project?.key) {
+    return null;
+  }
+
   const response = await api.asUser().requestJira(
-    route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes?maxResults=50`,
+    route`/rest/api/3/issuetype/project?projectId=${project.id}`,
   );
   if (!response.ok) {
     const details = await response.text();
-    if (response.status === 404 && details.includes('You cannot create issues in this project.')) {
-      return null;
-    }
-    throw new Error(`Finding issue types for ${projectKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+    throw new Error(`Finding issue types for ${project.key} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
   }
-  const text = await response.text();
-  const page = text ? JSON.parse(text) : null;
-  const issueTypes = page?.values ?? [];
+  const issueTypes = await response.json();
+  if (!Array.isArray(issueTypes)) {
+    throw new Error(`Finding issue types for ${project.key} returned an unexpected response.`);
+  }
   const selected = issueTypes.find((type) => /^task$/i.test(type.name) && !type.subtask)
     ?? issueTypes.find((type) => !type.subtask);
   return selected?.id ? selected : null;
@@ -144,11 +145,11 @@ async function findIssueType(projectKey) {
 
 async function findCreatableProject(projects) {
   for (const project of projects) {
-    if (!project.key) {
+    if (!project.key || !project.id) {
       continue;
     }
 
-    const issueType = await findIssueType(project.key);
+    const issueType = await findIssueType(project);
     if (issueType) {
       return { project, issueType };
     }
@@ -165,7 +166,7 @@ async function createConfluenceSpec(spaceId) {
       spaceId,
       status: 'current',
       title: SAMPLE_SPEC_TITLE,
-      body: { representation: 'atlas_doc_format', value: specAdf() },
+      body: { representation: 'storage', value: specStorage() },
     }),
   });
   return readJson(response, 'Creating the sample Confluence specification');
