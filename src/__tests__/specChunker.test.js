@@ -49,6 +49,35 @@ describe('chunkSpecPage', () => {
     ]);
   });
 
+  it('chunks ADF documents returned as serialized JSON strings', () => {
+    const body = JSON.stringify({
+      type: 'doc',
+      content: [
+        {
+          type: 'heading',
+          content: [{ type: 'text', text: '03 30 00 — Cast-in-Place Concrete' }],
+        },
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Typical Level 3 floor slabs are 225 mm thick.' }],
+        },
+      ],
+    });
+
+    expect(chunkSpecPage({
+      pageId: 'page-1',
+      pageTitle: 'Spec Book',
+      versionNumber: 1,
+      body,
+    })).toMatchObject([
+      {
+        sectionNumber: '03 30 00',
+        title: 'Cast-in-Place Concrete',
+        text: expect.stringContaining('225 mm'),
+      },
+    ]);
+  });
+
   it('rejects source pages without a valid version', () => {
     expect(() => chunkSpecPage({
       pageId: 'page-1',

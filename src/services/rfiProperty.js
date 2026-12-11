@@ -39,7 +39,14 @@ export async function getRfiProperty(issueKey, userId) {
     };
     throw new Error(`The Plumbline analysis property for ${issueKey} has an unsupported or invalid format: ${JSON.stringify(shape)}.`);
   }
-  return value;
+  const analysis = { ...value.analysis };
+  if (typeof analysis.status === 'string' && analysis.status !== value.status) {
+    analysis.status = value.status;
+  }
+  if (analysis.evidenceComplete && analysis.note) {
+    analysis.note = null;
+  }
+  return { ...value, analysis };
 }
 
 export async function syncRfiProperty(issueKey, userId) {

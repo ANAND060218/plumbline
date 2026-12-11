@@ -16,7 +16,7 @@ const specPage = {
   version: { number: 4 },
   body: {
     atlas_doc_format: {
-      value: {
+      value: JSON.stringify({
         type: 'doc',
         content: [
           {
@@ -28,7 +28,7 @@ const specPage = {
             content: [{ type: 'text', text: 'Typical Level 3 floor slabs are 225 mm thick and use concrete with a specified compressive strength of 35 MPa.' }],
           },
         ],
-      },
+      }),
     },
   },
 };

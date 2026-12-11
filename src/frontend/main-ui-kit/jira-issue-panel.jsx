@@ -31,8 +31,8 @@ const App = () => {
     setNotice('');
     try {
       const result = await invoke('enqueueRfiAnalysis');
-      setNotice(result.queued ? 'Analysis queued. Refresh this panel shortly for the result.' : `Analysis is already ${result.status}.`);
       await refresh();
+      setNotice(result.queued ? 'Analysis queued. Refresh this panel shortly for the result.' : `Analysis is already ${result.status}.`);
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -46,9 +46,9 @@ const App = () => {
     setNotice('');
     try {
       const result = await invoke('submitRfiClarification', { clarification });
-      setNotice(result.queued ? 'Clarification saved and evidence analysis queued.' : `Clarification saved; analysis is ${result.status}.`);
       setClarification('');
       await refresh();
+      setNotice(result.queued ? 'Clarification saved and evidence analysis queued.' : `Clarification saved; analysis is ${result.status}.`);
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -120,7 +120,10 @@ const App = () => {
       <Button appearance="primary" isDisabled={busy || !data} onClick={queueAnalysis}>
         {busy ? 'Queueing...' : 'Analyze RFI'}
       </Button>
-      <Button isDisabled={busy || !data} onClick={() => refresh().catch((loadError) => setError(loadError.message))}>
+      <Button isDisabled={busy || !data} onClick={() => {
+        setNotice('');
+        refresh().catch((loadError) => setError(loadError.message));
+      }}>
         Refresh
       </Button>
     </Stack>

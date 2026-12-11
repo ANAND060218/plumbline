@@ -73,6 +73,36 @@ describe('RFI Jira issue property', () => {
     await expect(getRfiProperty('ENG-42')).resolves.toEqual(snapshot);
   });
 
+  it('normalizes stale pending status and notes on completed snapshots', async () => {
+    const snapshot = {
+      schemaVersion: 1,
+      issueKey: 'ENG-42',
+      status: 'awaiting_review',
+      analysis: {
+        status: 'evidence_pending',
+        evidenceComplete: true,
+        note: 'No answer has been drafted.',
+      },
+      citations: [],
+      clockEvents: [],
+      updatedAt: '2026-12-11 12:00:00',
+    };
+    requestJira.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ key: 'plumbline-analysis', value: snapshot }),
+    });
+
+    await expect(getRfiProperty('ENG-42')).resolves.toMatchObject({
+      status: 'awaiting_review',
+      analysis: {
+        status: 'awaiting_review',
+        evidenceComplete: true,
+        note: null,
+      },
+    });
+  });
+
   it('returns null when the issue has no Plumbline property', async () => {
     requestJira.mockResolvedValue({ ok: false, status: 404 });
 

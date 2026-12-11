@@ -29,8 +29,9 @@ jest.mock('../services/rfiProperty', () => ({
   syncRfiProperty: jest.fn(),
 }));
 
-import { getRfiRecord, listClockEvents } from '../services/rfiStore';
+import { getRfiRecord, listClockEvents, saveRfiAnalysis } from '../services/rfiStore';
 import { analyzeRfiQuestion, isRfiIssue } from '../services/rfiAnalysisEngine';
+import { retrieveRfiEvidence } from '../services/rfiEvidence';
 import { readJiraIssue } from '../services/jiraIssue';
 import { syncRfiProperty } from '../services/rfiProperty';
 import { handleRfiAnalysis } from '../services/rfiAnalysisConsumer';
@@ -75,5 +76,44 @@ describe('handleRfiAnalysis', () => {
     await expect(handleRfiAnalysis({ body: { issueKey: 'CLSD-17' } }, {}))
       .rejects.toThrow('has no user identity');
     expect(readJiraIssue).not.toHaveBeenCalled();
+  });
+
+  it('clears stale pending notes when verified evidence is ready for review', async () => {
+    getRfiRecord.mockResolvedValue({
+      status: 'evidence_pending',
+      analysis: {
+        status: 'evidence_pending',
+        note: 'No answer has been drafted; source evidence must be retrieved first.',
+      },
+    });
+    analyzeRfiQuestion.mockReturnValue({
+      status: 'evidence_pending',
+      questionText: 'Question text',
+      missingInformation: [],
+    });
+    retrieveRfiEvidence.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        draft: '250 mm [CLSD-16].',
+        evidenceComplete: true,
+        governingSource: 'CO-04',
+      },
+      citations: [],
+    });
+
+    await handleRfiAnalysis(
+      { body: { issueKey: 'CLSD-17', userId: 'account-123', force: true } },
+      {},
+    );
+
+    expect(saveRfiAnalysis).toHaveBeenLastCalledWith(expect.objectContaining({
+      issueKey: 'CLSD-17',
+      status: 'awaiting_review',
+      analysis: expect.objectContaining({
+        status: 'awaiting_review',
+        note: null,
+        draft: '250 mm [CLSD-16].',
+      }),
+    }));
   });
 });

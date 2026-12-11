@@ -123,6 +123,8 @@ export async function handleRfiAnalysis(event, context) {
       ...analysis,
       ...evidence.analysis,
       ...(evidence.analysis.evidenceComplete ? {} : EMPTY_EVIDENCE),
+      status: evidence.status,
+      note: evidence.analysis.note ?? null,
       jobId,
     };
     await saveRfiAnalysis({ issueKey, status: evidence.status, analysis: mergedAnalysis });

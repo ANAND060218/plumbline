@@ -22,6 +22,19 @@ function collectText(node, lines) {
 
 function toPlainText(body) {
   if (typeof body === 'string') {
+    const trimmed = body.trim();
+    if (trimmed.startsWith('{')) {
+      let parsed;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new Error('The Confluence ADF body is not valid JSON.');
+        }
+        throw error;
+      }
+      return toPlainText(parsed);
+    }
     return body;
   }
 
