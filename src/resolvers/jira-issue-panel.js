@@ -4,6 +4,7 @@ import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 import { readJiraIssue } from '../services/jiraIssue';
 import { isRfiIssue } from '../services/rfiAnalysisEngine';
 import { summarizeContractClock } from '../services/contractClock';
+import { getRfiProperty, syncRfiProperty } from '../services/rfiProperty';
 
 const resolver = new Resolver();
 
@@ -18,10 +19,18 @@ function getIssueKey(req) {
 resolver.define('getRfiPanelData', async (req) => {
   const issueKey = getIssueKey(req);
   await ensureRfiSchema();
-  const [record, clockEvents] = await Promise.all([
-    getRfiRecord(issueKey),
-    listClockEvents(issueKey),
-  ]);
+  const property = await getRfiProperty(issueKey);
+  const [record, clockEvents] = property
+    ? [
+        {
+          issue_key: issueKey,
+          status: property.status,
+          analysis: property.analysis,
+          updated_at: property.updatedAt,
+        },
+        property.clockEvents ?? [],
+      ]
+    : await Promise.all([getRfiRecord(issueKey), listClockEvents(issueKey)]);
   const start = clockEvents.find((event) => event.type === 'started');
   const clockSummary = Number.isInteger(start?.details?.responseDays)
     ? summarizeContractClock({
@@ -33,21 +42,32 @@ resolver.define('getRfiPanelData', async (req) => {
         holidays: start.details.holidays ?? [],
       })
     : null;
-  return { issueKey, record, clockEvents, clockSummary };
+  return {
+    issueKey,
+    record,
+    clockEvents,
+    clockSummary,
+    analysisState: record ? record.status : 'not_analyzed',
+    note: record ? null : 'Not yet analyzed — run Analyze RFI.',
+  };
 });
 
 resolver.define('enqueueRfiAnalysis', async (req) => {
   const issueKey = getIssueKey(req);
-  const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels']);
+  const userId = req?.context?.accountId;
+  if (!userId) {
+    throw new Error('A signed-in Jira user is required to analyze this RFI.');
+  }
+  const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels'], userId);
   if (!isRfiIssue(issue)) {
     throw new Error('This issue does not match the RFI issue type, label, or summary rules.');
   }
-  return enqueueIssueAnalysis(issueKey, { force: true });
+  return enqueueIssueAnalysis(issueKey, { force: true, userId });
 });
 
 resolver.define('submitRfiClarification', async (req) => {
   const issueKey = getIssueKey(req);
-  const accountId = req?.context?.principal?.accountId;
+  const accountId = req?.context?.accountId;
   const text = req?.payload?.clarification;
   if (!accountId) {
     throw new Error('A signed-in user is required to submit an RFI clarification.');
@@ -90,7 +110,8 @@ resolver.define('submitRfiClarification', async (req) => {
       details: { reason: 'Clarification submitted by the current user.' },
     });
   }
-  return enqueueIssueAnalysis(issueKey, { force: true });
+  await syncRfiProperty(issueKey, accountId);
+  return enqueueIssueAnalysis(issueKey, { force: true, userId: accountId });
 });
 
 export const handler = resolver.getDefinitions();

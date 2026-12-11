@@ -31,8 +31,8 @@ function rankSections(questionText, sections) {
     .map(({ section }) => section);
 }
 
-async function requestPageById(pageId) {
-  const response = await api.asUser().requestConfluence(
+async function requestPageById(pageId, userId) {
+  const response = await api.asUser(userId).requestConfluence(
     route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`,
   );
   if (response.status === 403 || response.status === 404) {
@@ -45,8 +45,8 @@ async function requestPageById(pageId) {
   return response.json();
 }
 
-async function requestPagesByTitle(title) {
-  const response = await api.asUser().requestConfluence(
+async function requestPagesByTitle(title, userId) {
+  const response = await api.asUser(userId).requestConfluence(
     route`/wiki/api/v2/pages?title=${title}&limit=25&body-format=atlas_doc_format`,
   );
   if (response.status === 403 || response.status === 404) {
@@ -60,9 +60,9 @@ async function requestPagesByTitle(title) {
   return result.results ?? [];
 }
 
-async function findSpecPage({ pageId, projectKey, projectName }) {
+async function findSpecPage({ pageId, projectKey, projectName, userId }) {
   if (pageId) {
-    const page = await requestPageById(pageId);
+    const page = await requestPageById(pageId, userId);
     return page
       ? { page, note: null }
       : { page: null, note: `The configured Confluence spec page ${pageId} is not accessible to the current user.` };
@@ -76,7 +76,7 @@ async function findSpecPage({ pageId, projectKey, projectName }) {
   ].filter(Boolean);
   const pagesById = new Map();
   for (const title of titles) {
-    const pages = await requestPagesByTitle(title);
+    const pages = await requestPagesByTitle(title, userId);
     for (const page of pages) {
       if (page.status === 'current' && /spec|specification/i.test(page.title)) {
         pagesById.set(page.id, page);
@@ -133,12 +133,12 @@ function getGrid(text) {
     .toLowerCase() ?? null;
 }
 
-async function getApplicableChangeOrder(issueKey, questionText) {
+async function getApplicableChangeOrder(issueKey, questionText, userId) {
   if (!issueKey) {
     return { source: null, note: null };
   }
 
-  const issue = await readJiraIssue(issueKey, ['summary', 'description', 'status']);
+  const issue = await readJiraIssue(issueKey, ['summary', 'description', 'status'], userId);
   const text = [issue.fields?.summary, toPlainText(issue.fields?.description)].filter(Boolean).join('\n');
   const status = issue.fields?.status?.statusCategory?.key ?? issue.fields?.status?.name ?? '';
   if (!/approved\s+change\s+order/i.test(text) || !/^(?:done|resolved|approved|closed)$/i.test(status)) {
@@ -187,11 +187,12 @@ function uniqueCitations(citations) {
   return [...new Map(citations.map((citation) => [citation.marker, citation])).values()];
 }
 
-export async function retrieveRfiEvidence({ questionText, projectKey, projectName, existingAnalysis = {} }) {
+export async function retrieveRfiEvidence({ questionText, projectKey, projectName, existingAnalysis = {}, userId }) {
   const { page, note: pageNote } = await findSpecPage({
     pageId: existingAnalysis.specPageId,
     projectKey,
     projectName,
+    userId,
   });
   if (!page) {
     return {
@@ -221,7 +222,7 @@ export async function retrieveRfiEvidence({ questionText, projectKey, projectNam
     };
   }
 
-  const changeOrderResult = await getApplicableChangeOrder(existingAnalysis.changeOrderKey, questionText);
+  const changeOrderResult = await getApplicableChangeOrder(existingAnalysis.changeOrderKey, questionText, userId);
   const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : [])];
   const precedence = resolvePrecedence(sources);
   const draft = createDraft(precedence.winner, precedence.reason);

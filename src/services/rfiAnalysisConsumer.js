@@ -11,6 +11,7 @@ import { analyzeRfiQuestion, isRfiIssue } from './rfiAnalysisEngine';
 import { retrieveRfiEvidence } from './rfiEvidence';
 import { toPlainText } from './adfText';
 import { readJiraIssue } from './jiraIssue';
+import { syncRfiProperty } from './rfiProperty';
 
 const COMPLETED_STATUSES = new Set([
   'awaiting_clarification',
@@ -20,6 +21,7 @@ const COMPLETED_STATUSES = new Set([
   'replied',
   'ignored',
 ]);
+const FINAL_STATUSES = new Set(['awaiting_review', 'approved', 'replied']);
 
 const EMPTY_EVIDENCE = {
   draft: null,
@@ -57,8 +59,9 @@ export async function handleRfiAnalysis(event, context) {
   if (typeof issueKey !== 'string' || !issueKey.trim()) {
     throw new Error('RFI analysis event is missing its Jira issue key.');
   }
-  if (!context?.principal?.accountId) {
-    throw new Error(`RFI analysis for ${issueKey} has no user principal; refusing to read as the app.`);
+  const userId = event?.body?.userId ?? context?.principal?.accountId;
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new Error(`RFI analysis for ${issueKey} has no user identity; refusing to read as the app.`);
   }
 
   await ensureRfiSchema();
@@ -70,7 +73,7 @@ export async function handleRfiAnalysis(event, context) {
 
   const jobId = event.jobId ?? null;
   try {
-    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels']);
+    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels'], userId);
     if (!isRfiIssue(issue)) {
       return { issueKey, status: 'ignored' };
     }
@@ -80,6 +83,7 @@ export async function handleRfiAnalysis(event, context) {
       status: 'analyzing',
       analysis: { ...(existing?.analysis ?? {}), jobId, startedAt: new Date().toISOString() },
     });
+    await syncRfiProperty(issueKey, userId);
     const clarifications = existing?.analysis?.clarifications ?? [];
     const clarificationText = clarifications.map((item) => item.text).filter(Boolean).join('\n');
     const analysis = analyzeRfiQuestion({
@@ -99,6 +103,7 @@ export async function handleRfiAnalysis(event, context) {
         jobId,
       };
       await saveRfiAnalysis({ issueKey, status: analysis.status, analysis: mergedAnalysis });
+      await syncRfiProperty(issueKey, userId);
       return { issueKey, status: analysis.status, missingInformation: analysis.missingInformation };
     }
 
@@ -107,6 +112,7 @@ export async function handleRfiAnalysis(event, context) {
       projectKey: issue.fields?.project?.key,
       projectName: issue.fields?.project?.name,
       existingAnalysis: existing?.analysis ?? {},
+      userId,
     });
     await deleteRfiCitations(issueKey);
     for (const citation of evidence.citations) {
@@ -120,6 +126,7 @@ export async function handleRfiAnalysis(event, context) {
       jobId,
     };
     await saveRfiAnalysis({ issueKey, status: evidence.status, analysis: mergedAnalysis });
+    await syncRfiProperty(issueKey, userId);
     return { issueKey, status: evidence.status, evidenceComplete: evidence.analysis.evidenceComplete };
   } catch (error) {
     await saveRfiAnalysis({
@@ -127,6 +134,7 @@ export async function handleRfiAnalysis(event, context) {
       status: 'analysis_failed',
       analysis: { ...(existing?.analysis ?? {}), jobId, error: error.message },
     });
+    await syncRfiProperty(issueKey, userId);
     throw error;
   }
 }

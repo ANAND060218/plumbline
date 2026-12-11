@@ -8,6 +8,7 @@ import {
   saveClockEvent,
   saveRfiAnalysis,
 } from './rfiStore';
+import { syncRfiProperty } from './rfiProperty';
 
 const SAMPLE_LABEL = 'plumbline-sample';
 const SAMPLE_SPEC_TITLE = 'Plumbline Sample Spec Book';
@@ -354,6 +355,7 @@ export async function loadSampleProject() {
       type: 'started',
       details: { responseDays: 5, holidays: [] },
     });
+    await syncRfiProperty(testRfi.key);
 
     return {
       projectKey: project.key,

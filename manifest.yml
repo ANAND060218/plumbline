@@ -167,14 +167,17 @@ modules:
         - avi:jira:created:issue
 permissions:
   scopes:
-    - read:graph:issue:jira
-    - read:graph:user:atlassian
-    - read:jira-work
-    - write:jira-work
-    - read:page:confluence
-    - read:space:confluence
-    - write:page:confluence
-    - delete:page:confluence
+    "read:graph:issue:jira": {}
+    "read:graph:user:atlassian": {}
+    "read:jira-work":
+      allowImpersonation: true
+    "write:jira-work":
+      allowImpersonation: true
+    "read:page:confluence":
+      allowImpersonation: true
+    "read:space:confluence": {}
+    "write:page:confluence": {}
+    "delete:page:confluence": {}
 resources:
   - key: main-ui-kit
     path: src/frontend/main-ui-kit

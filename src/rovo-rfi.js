@@ -7,8 +7,26 @@ import {
   listRfiRecords,
 } from './services/rfiStore';
 import { summarizeContractClock } from './services/contractClock';
+import { getRfiProperty } from './services/rfiProperty';
 
 const MAX_RESULTS = 10;
+const MAX_SEARCH_CANDIDATES = 25;
+
+async function searchRfiIssueCandidates() {
+  const jql = 'summary ~ "RFI" OR labels in ("rfi", "plumbline-rfi", "plumbline-sample") ORDER BY updated DESC';
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/search/jql?jql=${jql}&maxResults=${MAX_SEARCH_CANDIDATES}&fields=summary,project,status,assignee`,
+  );
+  if (!response.ok) {
+    const details = await response.text();
+    throw new Error(`Searching Jira RFI issues failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+  }
+  const result = await response.json();
+  if (!Array.isArray(result.issues)) {
+    throw new Error('Searching Jira RFI issues returned an unexpected response.');
+  }
+  return result.issues;
+}
 
 async function getVisibleIssue(issueKey) {
   const response = await api.asUser().requestJira(
@@ -39,6 +57,45 @@ function formatRecord(record, issue) {
   };
 }
 
+async function findVisibleRfiRecords() {
+  const storedRecords = await listRfiRecords(25);
+  const storedByKey = new Map(storedRecords.map((record) => [record.issue_key, record]));
+  const issueByKey = new Map();
+  const storedIssues = await Promise.all(storedRecords.map(async (record) => ({
+    issueKey: record.issue_key,
+    issue: await getVisibleIssue(record.issue_key),
+  })));
+  for (const { issueKey, issue } of storedIssues) {
+    if (issue) {
+      issueByKey.set(issueKey, issue);
+    }
+  }
+  for (const issue of await searchRfiIssueCandidates()) {
+    if (issue?.key && issue.fields) {
+      issueByKey.set(issue.key, issue);
+    }
+  }
+
+  const entries = await Promise.all([...issueByKey.entries()].map(async ([issueKey, issue]) => {
+    const property = await getRfiProperty(issueKey);
+    const record = property
+      ? {
+          issue_key: issueKey,
+          status: property.status,
+          analysis: property.analysis,
+          updated_at: property.updatedAt,
+        }
+      : storedByKey.get(issueKey) ?? await getRfiRecord(issueKey);
+    return record ? { record, issue, clockEvents: property?.clockEvents ?? await listClockEvents(issueKey) } : null;
+  }));
+  const visible = entries.filter(Boolean);
+  const visibleStoredCount = storedRecords.filter((record) => issueByKey.has(record.issue_key)).length;
+  return {
+    entries: visible,
+    inaccessibleCount: storedRecords.length - visibleStoredCount,
+  };
+}
+
 async function getVisibleRfiContext(issueKey) {
   if (typeof issueKey !== 'string' || !/^[A-Z][A-Z0-9_]{1,14}-\d+$/i.test(issueKey)) {
     throw new Error('Provide a valid Jira issue key, such as RFI-7.');
@@ -50,11 +107,23 @@ async function getVisibleRfiContext(issueKey) {
     throw new Error(`You cannot access Jira issue ${issueKey}; no RFI data was returned.`);
   }
 
-  const [record, citations, clockEvents] = await Promise.all([
-    getRfiRecord(issueKey),
-    listCitations(issueKey),
-    listClockEvents(issueKey),
-  ]);
+  const property = await getRfiProperty(issueKey);
+  const [record, citations, clockEvents] = property
+    ? [
+        {
+          issue_key: issueKey,
+          status: property.status,
+          analysis: property.analysis,
+          updated_at: property.updatedAt,
+        },
+        property.citations ?? [],
+        property.clockEvents ?? [],
+      ]
+    : await Promise.all([
+        getRfiRecord(issueKey),
+        listCitations(issueKey),
+        listClockEvents(issueKey),
+      ]);
   return {
     issue: {
       issueKey,
@@ -66,6 +135,8 @@ async function getVisibleRfiContext(issueKey) {
     record,
     citations,
     clockEvents,
+    analysisState: record?.status ?? 'not_analyzed',
+    note: record ? null : 'Not yet analyzed — run Analyze RFI.',
   };
 }
 
@@ -79,17 +150,11 @@ export async function searchRfis(payload = {}) {
   }
 
   await ensureRfiSchema();
-  const records = await listRfiRecords(25);
-  const candidates = records.filter((record) =>
+  const { entries, inaccessibleCount } = await findVisibleRfiRecords();
+  const items = entries.filter(({ record }) =>
     (!status || record.status.toLowerCase().includes(status.toLowerCase()))
     && (!discipline || record.analysis?.discipline?.toLowerCase().includes(discipline.toLowerCase())),
-  ).slice(0, MAX_RESULTS);
-  const visible = await Promise.all(candidates.map(async (record) => {
-    const issue = await getVisibleIssue(record.issue_key);
-    return issue ? formatRecord(record, issue) : null;
-  }));
-  const items = visible.filter(Boolean);
-  const inaccessibleCount = candidates.length - items.length;
+  ).slice(0, MAX_RESULTS).map(({ record, issue }) => formatRecord(record, issue));
 
   return {
     items,
@@ -118,7 +183,8 @@ export async function draftRfiAnswer(payload = {}) {
       ready: false,
       status: context.record?.status ?? 'not_analyzed',
       missingInformation: analysis?.missingInformation ?? [],
-      note: 'No verified draft is available. Plumbline will not invent or publish an answer without evidence and reviewer approval.',
+      note: context.note
+        ?? 'No verified draft is available. Plumbline will not invent or publish an answer without evidence and reviewer approval.',
     };
   }
 
@@ -135,18 +201,13 @@ export async function draftRfiAnswer(payload = {}) {
 
 export async function rfiLogStatus() {
   await ensureRfiSchema();
-  const records = await listRfiRecords(MAX_RESULTS);
-  const visibleRecords = await Promise.all(records.map(async (record) => {
-    const issue = await getVisibleIssue(record.issue_key);
-    return issue ? { record, issue } : null;
-  }));
-  const visible = visibleRecords.filter(Boolean);
+  const { entries, inaccessibleCount } = await findVisibleRfiRecords();
+  const visible = entries.slice(0, MAX_RESULTS);
   const statusCounts = {};
   let overdueCount = 0;
 
-  for (const { record } of visible) {
+  for (const { record, clockEvents: events } of visible) {
     statusCounts[record.status] = (statusCounts[record.status] ?? 0) + 1;
-    const events = await listClockEvents(record.issue_key);
     const start = events.find((event) => event.type === 'started');
     if (start?.details?.responseDays) {
       const clock = summarizeContractClock({
@@ -164,7 +225,7 @@ export async function rfiLogStatus() {
     recordsConsidered: visible.length,
     statusCounts,
     overdueCount,
-    inaccessibleCount: records.length - visible.length,
-    note: `Counts cover the ${MAX_RESULTS} most recently updated stored RFI records and only issues visible to the current user.`,
+    inaccessibleCount,
+    note: `Counts cover up to ${MAX_RESULTS} visible RFI records discovered from Jira and stored analysis.`,
   };
 }

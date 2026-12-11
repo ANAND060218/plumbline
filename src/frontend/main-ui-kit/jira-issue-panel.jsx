@@ -99,7 +99,7 @@ const App = () => {
           </Stack>
         </SectionMessage>
       ) : data ? (
-        <Text>No RFI analysis is recorded for this issue yet.</Text>
+        <Text>{data.note ?? 'Not yet analyzed — run Analyze RFI.'}</Text>
       ) : null}
       {needsClarification ? (
         <Stack space="space.100">

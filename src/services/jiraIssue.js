@@ -1,7 +1,7 @@
 import api, { route } from '@forge/api';
 
-export async function readJiraIssue(issueKey, fields) {
-  const response = await api.asUser().requestJira(
+export async function readJiraIssue(issueKey, fields, userId) {
+  const response = await api.asUser(userId).requestJira(
     route`/rest/api/3/issue/${issueKey}?fields=${fields.join(',')}`,
   );
   if (!response.ok) {

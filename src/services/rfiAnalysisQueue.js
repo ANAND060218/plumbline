@@ -13,9 +13,12 @@ const COMPLETED_STATUSES = new Set([
 ]);
 const FINAL_STATUSES = new Set(['awaiting_review', 'approved', 'replied']);
 
-export async function enqueueIssueAnalysis(issueKey, { force = false } = {}) {
+export async function enqueueIssueAnalysis(issueKey, { force = false, userId } = {}) {
   if (typeof issueKey !== 'string' || !issueKey.trim()) {
     throw new Error('A Jira issue key is required to queue RFI analysis.');
+  }
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new Error('A signed-in Jira user is required to queue RFI analysis.');
   }
 
   await ensureRfiSchema();
@@ -25,7 +28,7 @@ export async function enqueueIssueAnalysis(issueKey, { force = false } = {}) {
   }
 
   const { jobId } = await analysisQueue.push({
-    body: { issueKey, force },
+    body: { issueKey, force, userId },
     concurrency: { key: `rfi-analysis-${issueKey}`, limit: 1 },
   });
 
@@ -46,5 +49,6 @@ export async function enqueueCreatedIssue(event) {
     return { queued: false, reason: 'not-an-rfi' };
   }
 
-  return enqueueIssueAnalysis(issue.key);
+  const userId = event?.user?.accountId ?? issue?.fields?.reporter?.accountId;
+  return enqueueIssueAnalysis(issue.key, { userId });
 }
