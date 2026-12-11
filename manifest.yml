@@ -1,4 +1,7 @@
 modules:
+  sql:
+    - key: main
+      engine: mysql
   jira:globalPage:
     - key: jira-global-page
       resource: main-ui-kit/entry
@@ -20,6 +23,37 @@ modules:
       tools:
         - rovo-mcp-logger
         - plumbline-assigned-work
+        - search-rfis
+        - get-rfi-context
+        - draft-rfi-answer
+        - rfi-log-status
+  rovo:agent:
+    - key: rfi-desk-agent
+      name: RFI Desk
+      description: Helps construction teams review RFI status and evidence without issuing unapproved answers.
+      prompt: |
+        You are Plumbline RFI Desk, a construction RFI review assistant. Use the available actions to retrieve recorded RFI status and evidence. Never invent specification requirements, claim a source was checked when it was not, or publish an official response. If the record is incomplete or no verified draft exists, explain the gap and ask for the precise missing information. Every official answer requires approval by a named human reviewer.
+      conversationStarters:
+        - Which RFIs need clarification?
+        - Show the current RFI log status.
+        - Is there a verified draft for an RFI?
+      actions:
+        - search-rfis
+        - get-rfi-context
+        - draft-rfi-answer
+        - rfi-log-status
+      skills:
+        - rfi-desk-skill
+  rovo:skill:
+    - key: rfi-desk-skill
+      source:
+        dir: skills/rfi-desk
+      dependencies:
+        tools:
+          - search-rfis
+          - get-rfi-context
+          - draft-rfi-answer
+          - rfi-log-status
   action:
     - key: rovo-mcp-logger
       name: Log a message
@@ -44,6 +78,49 @@ modules:
           type: string
           required: true
           description: The user's ARI, such as ari:cloud:identity::user/712020:5fb4febcfacfd60076a1c699
+    - key: search-rfis
+      name: Search RFIs
+      function: search-rfis-resolver
+      actionVerb: GET
+      description: Search stored RFI analyses by status or discipline, returning only Jira issues the current user can access.
+      inputs:
+        status:
+          title: Analysis status
+          type: string
+          required: false
+          description: Optional status filter such as awaiting_clarification or evidence_pending
+        discipline:
+          title: Discipline
+          type: string
+          required: false
+          description: Optional discipline filter such as structural, mechanical, or fire-life-safety
+    - key: get-rfi-context
+      name: Get RFI context
+      function: rfi-context-get
+      actionVerb: GET
+      description: Retrieve the current user's accessible Jira issue details and Plumbline analysis, citations, and clock events.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The RFI issue key, for example RFI-7
+    - key: draft-rfi-answer
+      name: Get verified RFI draft
+      function: rfi-draft-answer
+      actionVerb: GET
+      description: Retrieve an existing verified RFI draft if available; this action never creates or publishes an answer.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The RFI issue key, for example RFI-7
+    - key: rfi-log-status
+      name: Get RFI log status
+      function: rfi-log-status-resolver
+      actionVerb: GET
+      description: Summarize recent stored RFI statuses and overdue contract clocks for Jira issues visible to the current user.
   function:
     - key: resolver
       handler: jira-global-page.handler
@@ -53,10 +130,51 @@ modules:
       handler: rovo-mcp.messageLogger
     - key: resolver-4
       handler: rovo-mcp.assignedWorkItems
+    - key: search-rfis-resolver
+      handler: rovo-rfi.searchRfis
+    - key: rfi-context-get
+      handler: rovo-rfi.getRfiContext
+    - key: rfi-draft-answer
+      handler: rovo-rfi.draftRfiAnswer
+    - key: rfi-log-status-resolver
+      handler: rovo-rfi.rfiLogStatus
+    - key: schema-enqueue
+      handler: sql/migration.enqueueMigration
+    - key: run-schema-migration
+      handler: sql/migration.runMigration
+      timeoutSeconds: 900
+    - key: enqueue-rfi-analysis
+      handler: services/rfiAnalysisQueue.enqueueCreatedIssue
+    - key: process-rfi-analysis
+      handler: services/rfiAnalysisConsumer.handleRfiAnalysis
+      timeoutSeconds: 120
+  consumer:
+    - key: schema-migration-consumer
+      queue: schema-migration-queue
+      function: run-schema-migration
+    - key: rfi-analysis-consumer
+      queue: rfi-analysis-queue
+      function: process-rfi-analysis
+  trigger:
+    - key: schema-migration-trigger
+      function: schema-enqueue
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+    - key: rfi-issue-created-trigger
+      function: enqueue-rfi-analysis
+      events:
+        - avi:jira:created:issue
 permissions:
   scopes:
     - read:graph:issue:jira
     - read:graph:user:atlassian
+    - read:jira-work
+    - write:jira-work
+    - read:page:confluence
+    - read:space:confluence
+    - write:page:confluence
+    - delete:page:confluence
 resources:
   - key: main-ui-kit
     path: src/frontend/main-ui-kit

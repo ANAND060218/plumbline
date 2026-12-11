@@ -1,0 +1,11 @@
+# Forge implementation notes
+
+- Forge SQL is enabled through the manifest `sql` module and requires a major app version upgrade; schema DDL runs through the installed/upgraded app event queue.
+- Sample data uses the current user's accessible Jira project and Confluence space; no site, project, or space IDs are hardcoded. Removal only targets Jira issue keys and Confluence page IDs recorded by the seeder.
+- The sample workflow creates ordinary Jira issues in the first project where the current user can create an issue (preferring service-desk projects) and a Confluence page. It does not create a new Jira project or JSM portal request type.
+- Live seeder validation reached Jira but found no project where the signed-in user can create issues; Jira returned “You cannot create issues in this project” for project HAM. No sample resources were created. Grant Create Issues permission in a target project before retrying.
+- SQL lifecycle migrations are asynchronous. User-facing SQL resolvers also run pending migrations before querying, avoiding the first-load race where a page opens before the lifecycle queue finishes.
+- The RFI issue-created trigger ignores app-generated and sample issues and queues only issues recognized by RFI issue type, label, or summary. Its first deterministic pass classifies discipline/urgency and holds incomplete questions; it does not draft an answer before evidence retrieval and citation verification.
+- Confluence evidence retrieval uses the signed-in user's access and pins citations to the page version read. The `read:page:confluence` scope is required and triggers a Forge major-version consent/upgrade; do not install the new version until the site admin approves that scope.
+- Drafts quote only relevant numbered specification sections and are released for human review only after numeric and section-reference verification. A Jira change order is considered only when its workflow is complete/approved and its stated Grid matches the RFI location.
+- Clarifications are stored with the RFI analysis, trigger a forced re-analysis, and resume a paused contract clock. The sample seeder moves its historical answers and CO into a completed workflow state; if the project has no usable completion transition, seeding rolls back rather than presenting an open issue as approved.
